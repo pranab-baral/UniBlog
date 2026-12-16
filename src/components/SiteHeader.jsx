@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import symbol from "../assets/symbol.svg";
+import { clearAuthSession, getStoredAuth } from "../utils/auth";
 
 function SearchIcon() {
   return (
@@ -25,16 +26,12 @@ export default function SiteHeader() {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
-  const user = location.state?.registeredUser;
+  const { user: storedUser } = getStoredAuth();
+  const user = storedUser ?? location.state?.registeredUser;
 
   function handleLogout() {
-    navigate("/login", {
-      replace: true,
-      state: {
-        registeredUser: user,
-        registeredCredentials: location.state?.registeredCredentials,
-      },
-    });
+    clearAuthSession();
+    navigate("/login", { replace: true });
   }
 
   return (

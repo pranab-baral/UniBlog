@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import Button from "../components/Button";
 import Input from "../components/input";
 import symbol from "../assets/symbol.svg";
+import { registerAccount } from "../utils/auth";
 
 export default function Signup() {
-    const navigate = useNavigate();
     const [form, setForm] = useState({
         fullName: "",
         email: "",
@@ -13,19 +13,30 @@ export default function Signup() {
         confirmPassword: "",
     });
     const [errors, setErrors] = useState({});
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [feedback, setFeedback] = useState(null);
 
     function handleChange(e) {
         const { name, value } = e.target;
         setForm((currentForm) => ({ ...currentForm, [name]: value }));
         setErrors((currentErrors) => ({ ...currentErrors, [name]: "" }));
+        if (feedback) setFeedback(null);
     }
 
-    function handleSubmit(e) {
+    async function handleSubmit(e) {
         e.preventDefault();
-        const nextErrors = {};
+        if (isSubmitting) return;
 
-        if (!form.fullName.trim()) nextErrors.fullName = "Enter your name";
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
+        const nextErrors = {};
+        const trimmedName = form.fullName.trim();
+        const normalizedEmail = form.email.trim().toLowerCase();
+
+        if (!trimmedName) {
+            nextErrors.fullName = "Enter your name";
+        } else if (trimmedName.length < 2) {
+            nextErrors.fullName = "Full name must be at least 2 characters";
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
             nextErrors.email = "Enter a valid email address";
         }
         if (form.password.length < 8) {
@@ -36,21 +47,45 @@ export default function Signup() {
         }
 
         setErrors(nextErrors);
+        setFeedback(null);
         if (Object.keys(nextErrors).length > 0) return;
-        navigate("/login", {
-            replace: true,
-            state: {
-                registrationSuccess: true,
-                registeredUser: {
-                    fullName: form.fullName.trim(),
-                    email: form.email.trim(),
-                },
-                registeredCredentials: {
-                    email: form.email.trim(),
-                    password: form.password,
-                },
-            },
-        });
+
+        setIsSubmitting(true);
+        try {
+            const data = await registerAccount({
+                fullName: trimmedName,
+                email: normalizedEmail,
+                password: form.password,
+            });
+
+            setForm({
+                fullName: "",
+                email: "",
+                password: "",
+                confirmPassword: "",
+            });
+            setErrors({});
+            setFeedback({
+                type: "success",
+                message: data?.message || "Account registered successfully. You can now sign in.",
+            });
+        } catch (error) {
+            if (error?.errors && typeof error.errors === "object") {
+                setErrors((currentErrors) => ({ ...currentErrors, ...error.errors }));
+            }
+            if (error?.status === 409) {
+                setErrors((currentErrors) => ({
+                    ...currentErrors,
+                    email: error.message || "Email is already registered",
+                }));
+            }
+            setFeedback({
+                type: "error",
+                message: error?.message || "Unable to create account. Please try again.",
+            });
+        } finally {
+            setIsSubmitting(false);
+        }
     }
 
     return (
@@ -105,11 +140,24 @@ export default function Signup() {
                         error={errors.confirmPassword}
                     />
                     <div className="pt-1">
-                        <Button type="submit" className="w-full" size="lg">
-                            Create account
+                        <Button type="submit" className="w-full" size="lg" loading={isSubmitting}>
+                            {isSubmitting ? "Creating account..." : "Create account"}
                         </Button>
                     </div>
                 </form>
+
+                {feedback && (
+                    <div
+                        className={`mt-5 rounded-lg border px-4 py-3 text-sm ${
+                            feedback.type === "success"
+                                ? "border-moss-100 bg-moss-50 text-moss-700"
+                                : "border-clay/30 bg-clay/10 text-clay"
+                        }`}
+                        role={feedback.type === "error" ? "alert" : "status"}
+                    >
+                        {feedback.message}
+                    </div>
+                )}
 
                 <p className="mt-6 text-center text-sm text-ink/55">
                     Already have an account?{" "}

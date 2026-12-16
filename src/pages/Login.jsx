@@ -3,64 +3,73 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import Input from "../components/input";
 import Button from "../components/Button";
 import symbol from "../assets/symbol.svg";
+import { loginAccount, saveAuthSession } from "../utils/auth";
 
 export default function Login() {
     const location = useLocation();
     const navigate = useNavigate();
-    const registeredCredentials = location.state?.registeredCredentials;
-    const registeredUser = location.state?.registeredUser;
     const [form, setForm] = useState(() => ({
-        email: registeredCredentials?.email ?? "",
-        password: registeredCredentials?.password ?? "",
+        email: location.state?.registeredUser?.email ?? "",
+        password: "",
     }));
     const [errors, setErrors] = useState({});
     const [status, setStatus] = useState("idle");
+    const [errorMessage, setErrorMessage] = useState("");
 
     function handleChange(e) {
         const { name, value } = e.target;
         setForm((currentForm) => ({ ...currentForm, [name]: value }));
         if (errors[name]) setErrors((currentErrors) => ({ ...currentErrors, [name]: "" }));
-        setStatus("idle");
+        if (status !== "idle") setStatus("idle");
+        if (errorMessage) setErrorMessage("");
     }
+
     function validate() {
         const next = {};
-        if (!form.email.includes("@")) next.email = "Email must be valid";
-        if (form.password.length < 8) next.password = "Password must be at least 8 characters";
+        const normalizedEmail = form.email.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+            next.email = "Email must be valid";
+        }
+        if (form.password.length < 8) {
+            next.password = "Password must be at least 8 characters";
+        }
         return next;
     }
-    function handleSubmit(e) {
+
+    async function handleSubmit(e) {
         e.preventDefault();
+        if (status === "submitting") return;
+
         const next = validate();
         setErrors(next);
+        setErrorMessage("");
         if (Object.keys(next).length > 0) return;
+
         setStatus("submitting");
-        setTimeout(() => {
-            if (!registeredCredentials) {
-                setStatus("unregistered");
-                return;
-            }
+        try {
+            const data = await loginAccount({
+                email: form.email.trim().toLowerCase(),
+                password: form.password,
+            });
 
-            if (
-                form.email !== registeredCredentials.email ||
-                form.password !== registeredCredentials.password
-            ) {
-                setStatus("invalid");
-                return;
-            }
-
+            saveAuthSession({
+                token: data.token,
+                user: data.user,
+            });
+            setStatus("success");
             navigate("/home", {
                 replace: true,
                 state: {
                     loginSuccess: true,
-                    registeredUser: registeredUser ?? {
-                        fullName: "",
-                        email: registeredCredentials.email,
-                    },
-                    registeredCredentials,
                 },
             });
-            setStatus("success");
-        }, 500);
+        } catch (error) {
+            if (error?.errors && typeof error.errors === "object") {
+                setErrors((currentErrors) => ({ ...currentErrors, ...error.errors }));
+            }
+            setErrorMessage(error?.message || "Unable to sign in. Please try again.");
+            setStatus("error");
+        }
     }
     return (
         <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center px-4 py-12">
@@ -83,19 +92,22 @@ export default function Login() {
                             <Button type="submit" className="w-full" size="lg" loading={status === "submitting"}>{status === "submitting" ? "Signing in..." : "Sign in"}</Button>
                         </div>
                     </form>
-                    {(status === "success" || status === "invalid" || status === "unregistered" ||
+                    {(status === "success" ||
+                        status === "error" ||
                         (location.state?.registrationSuccess && status === "idle")) && (
                         <div
-                            className="mt-5 rounded-lg border border-moss-100 bg-moss-50 px-4 py-3 text-sm text-moss-700"
-                            role="status"
+                            className={`mt-5 rounded-lg border px-4 py-3 text-sm ${
+                                status === "error"
+                                    ? "border-clay/30 bg-clay/10 text-clay"
+                                    : "border-moss-100 bg-moss-50 text-moss-700"
+                            }`}
+                            role={status === "error" ? "alert" : "status"}
                         >
-                            {status === "success" || location.state?.loginSuccess
+                            {status === "success"
                                 ? "Login successful."
-                                : status === "invalid"
-                                    ? "The email or password does not match the account created in this session."
-                                    : status === "unregistered"
-                                        ? "This account is not registered. Create an account first."
-                                        : "Account created successfully. Please sign in to continue."}
+                                : status === "error"
+                                    ? errorMessage
+                                    : "Account created successfully. Please sign in to continue."}
                         </div>
                     )}
                     <p className="mt-6 text-center text-sm text-ink/55">
