@@ -4,7 +4,11 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import express from 'express';
 import connectDB from './config/db.js';
+import seedDefaultAdmin from './config/seedDefaultAdmin.js';
 import authRoutes from './routes/authRoutes.js';
+import categoryRoutes from './routes/categoryRoutes.js';
+import postRoutes from './routes/postRoutes.js';
+import userRoutes from './routes/userRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,7 +20,7 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
-app.get('/', (req, res) => {
+app.get('/', (_req, res) => {
   res.status(200).json({
     success: true,
     message: 'UniBlog API server is running',
@@ -24,6 +28,9 @@ app.get('/', (req, res) => {
 });
 
 app.use('/api/auth', authRoutes);
+app.use('/api/categories', categoryRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/posts', postRoutes);
 
 app.use((err, _req, res, _next) => {
   if (err?.type === 'entity.parse.failed') {
@@ -41,6 +48,7 @@ app.use((err, _req, res, _next) => {
 
 const startServer = async () => {
   await connectDB();
+  await seedDefaultAdmin();
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });

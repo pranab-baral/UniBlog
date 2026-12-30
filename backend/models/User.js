@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 
-export const USER_ROLES = ['contributor', 'subadmin', 'admin'];
+export const USER_ROLES = ['visitor', 'contributor', 'subadmin', 'admin'];
 
 const stripPasswordTransform = (_doc, ret) => {
   delete ret.password;
@@ -17,6 +17,19 @@ const userSchema = new mongoose.Schema(
       minlength: [2, 'Full name must be at least 2 characters'],
       maxlength: [100, 'Full name cannot exceed 100 characters'],
     },
+    username: {
+      type: String,
+      unique: true,
+      sparse: true,
+      lowercase: true,
+      trim: true,
+      minlength: [3, 'Username must be at least 3 characters'],
+      maxlength: [40, 'Username cannot exceed 40 characters'],
+      match: [
+        /^[a-z0-9._-]+$/,
+        'Username may only contain letters, numbers, dots, underscores, and hyphens',
+      ],
+    },
     email: {
       type: String,
       required: [true, 'Email is required'],
@@ -28,14 +41,16 @@ const userSchema = new mongoose.Schema(
     password: {
       type: String,
       required: [true, 'Password is required'],
-      minlength: [8, 'Password must be at least 8 characters'],
+      // Standard registration and user creation enforce >= 8 chars at the controller level.
+      // Schema permits >= 4 so the configurable initial default admin password can be hashed on seed.
+      minlength: [4, 'Password must be at least 4 characters'],
       select: false,
     },
     role: {
       type: String,
       enum: {
         values: USER_ROLES,
-        message: 'Role must be contributor, subadmin, or admin',
+        message: 'Role must be visitor, contributor, subadmin, or admin',
       },
       default: 'contributor',
     },
@@ -43,6 +58,26 @@ const userSchema = new mongoose.Schema(
       type: String,
       trim: true,
       maxlength: [300, 'Bio cannot exceed 300 characters'],
+      default: '',
+    },
+    gender: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    batch: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    enrolledProgram: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    contactNumber: {
+      type: String,
+      trim: true,
       default: '',
     },
     avatar: {
@@ -53,6 +88,10 @@ const userSchema = new mongoose.Schema(
     isActive: {
       type: Boolean,
       default: true,
+    },
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
     },
   },
   {
@@ -81,21 +120,51 @@ userSchema.methods.comparePassword = async function (candidatePassword) {
 };
 
 /**
+ * Build a safe, unique username derived from an email address or name.
+ */
+userSchema.statics.generateUniqueUsername = async function (source) {
+  const base = String(source || 'user')
+    .split('@')[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '')
+    .slice(0, 30);
+  const normalizedBase = base.length >= 3 ? base : `${base}user`.slice(0, 30);
+
+  const existing = await this.findOne({ username: normalizedBase }).select('_id').lean();
+  if (!existing) return normalizedBase;
+
+  let suffix = 2;
+  while (await this.exists({ username: `${normalizedBase}${suffix}` })) {
+    suffix += 1;
+  }
+  return `${normalizedBase}${suffix}`;
+};
+
+/**
  * Safe public registration helper: always enforces the contributor role
  * regardless of any extra properties in input.
  */
 userSchema.statics.registerContributor = async function ({
   fullName,
+  username,
   email,
   password,
   bio = '',
 }) {
+  const resolvedUsername =
+    username && String(username).trim()
+      ? String(username).trim().toLowerCase()
+      : await this.generateUniqueUsername(email || fullName);
+
   return this.create({
     fullName,
+    username: resolvedUsername,
     email,
     password,
     bio,
     role: 'contributor',
+    isActive: true,
+    mustChangePassword: false,
   });
 };
 

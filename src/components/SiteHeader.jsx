@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import symbol from "../assets/symbol.svg";
-import { clearAuthSession, getStoredAuth } from "../utils/auth";
+import { ROLE_LABELS, getCurrentUser, logoutUser } from "../utils/authStorage.js";
 
 function SearchIcon() {
   return (
@@ -21,31 +21,108 @@ function UserIcon() {
   );
 }
 
-export default function SiteHeader() {
+export default function SiteHeader({
+  searchQuery,
+  onSearchChange,
+  searchPlaceholder,
+} = {}) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
+  const [internalQuery, setInternalQuery] = useState("");
+  const query = searchQuery !== undefined ? searchQuery : internalQuery;
+  const handleQueryChange = onSearchChange || setInternalQuery;
   const [profileOpen, setProfileOpen] = useState(false);
-  const { user: storedUser } = getStoredAuth();
-  const user = storedUser ?? location.state?.registeredUser;
+  const profileMenuRef = useRef(null);
+
+  const defaultPlaceholder =
+    location.pathname === "/notes"
+      ? "Search notes..."
+      : location.pathname === "/admin"
+        ? "Search users & notes..."
+        : "Search articles...";
+  const resolvedPlaceholder = searchPlaceholder || defaultPlaceholder;
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    function handlePointerDown(event) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(event.target)) {
+        setProfileOpen(false);
+      }
+    }
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setProfileOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [profileOpen]);
+
+  const user = getCurrentUser() || location.state?.registeredUser || null;
+  const role = user?.role || "visitor";
+  const roleLabel = ROLE_LABELS[role] || "Visitor";
+  const isSignedIn = Boolean(user?.email);
+
+  function handleNavigate(path) {
+    setProfileOpen(false);
+    navigate(path, { state: location.state });
+  }
 
   function handleLogout() {
-    clearAuthSession();
+    logoutUser();
+    setProfileOpen(false);
     navigate("/login", { replace: true });
   }
 
   return (
     <header className="home-header">
       <div className="header-inner">
-        <a className="brand" href="/home" aria-label="UniBlog home">
+        <Link className="brand" to="/home" aria-label="UniBlog home">
           <img src={symbol} alt="" />
-        </a>
+        </Link>
 
         <nav className="main-nav" aria-label="Main navigation">
-          <a className={location.pathname === "/home" ? "active" : ""} href="/home">Home</a>
-          <a className={location.pathname === "/notes" ? "active" : ""} href="/notes">Notes</a>
-          <a className={location.pathname === "/saved" ? "active" : ""} href="/saved">Saved</a>
-          <a className={location.pathname === "/settings" ? "active" : ""} href="/settings">Settings</a>
+          {(role === "admin" || role === "subadmin") && (
+            <Link className={location.pathname === "/admin" ? "active" : ""} to="/admin">
+              Dashboard
+            </Link>
+          )}
+          {(role === "admin" || role === "subadmin") && (
+            <Link
+              className={location.pathname === "/admin/approvals" ? "active" : ""}
+              to="/admin/approvals"
+            >
+              Post Approvals
+            </Link>
+          )}
+          {(role === "admin" || role === "subadmin") && (
+            <Link
+              className={location.pathname === "/admin/analytics" ? "active" : ""}
+              to="/admin/analytics"
+            >
+              Analytics
+            </Link>
+          )}
+          <Link className={location.pathname === "/home" ? "active" : ""} to="/home">
+            Home
+          </Link>
+          {role !== "visitor" && (
+            <>
+              <Link className={location.pathname === "/my-posts" ? "active" : ""} to="/my-posts">
+                My Posts
+              </Link>
+              <Link className={location.pathname === "/notes" ? "active" : ""} to="/notes">
+                Notes
+              </Link>
+              <Link className={location.pathname === "/saved" ? "active" : ""} to="/saved">
+                Saved
+              </Link>
+            </>
+          )}
         </nav>
 
         <label className="search-box">
@@ -53,13 +130,23 @@ export default function SiteHeader() {
           <input
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search articles..."
-            aria-label="Search articles"
+            onChange={(event) => handleQueryChange(event.target.value)}
+            placeholder={resolvedPlaceholder}
+            aria-label={resolvedPlaceholder}
           />
+          {query && (
+            <button
+              type="button"
+              className="search-clear-btn"
+              aria-label="Clear search"
+              onClick={() => handleQueryChange("")}
+            >
+              ×
+            </button>
+          )}
         </label>
 
-        <div className="profile-menu">
+        <div className="profile-menu" ref={profileMenuRef}>
           <button
             className="profile-button"
             type="button"
@@ -69,7 +156,8 @@ export default function SiteHeader() {
             onClick={() => setProfileOpen((open) => !open)}
           >
             <UserIcon />
-            <span>Profile</span>
+            <span>{user?.fullName || "Visitor"}</span>
+            <span className={`profile-role-badge role-${role}`}>{roleLabel}</span>
             <svg className="chevron" viewBox="0 0 16 16" aria-hidden="true">
               <path d="m4 6 4 4 4-4" />
             </svg>
@@ -80,12 +168,43 @@ export default function SiteHeader() {
                 {user?.fullName?.trim()?.charAt(0)?.toUpperCase() || <UserIcon />}
               </div>
               <div className="profile-details">
-                <p className="profile-name">{user?.fullName || "Your profile"}</p>
-                {user?.email && <p className="profile-email">{user.email}</p>}
+                <p className="profile-name">{user?.fullName || "Visitor"}</p>
+                <p className="profile-email">{user?.email || "Browsing as visitor"}</p>
+                <span className={`profile-role-badge role-${role}`}>{roleLabel}</span>
               </div>
-              <button className="logout-button" type="button" onClick={handleLogout}>
-                Log out
-              </button>
+              <div className="profile-actions">
+                {role === "admin" && (
+                  <button
+                    className={`profile-action${location.pathname === "/roles" ? " active" : ""}`}
+                    type="button"
+                    onClick={() => handleNavigate("/roles")}
+                  >
+                    Role &amp; Email Management
+                  </button>
+                )}
+                {isSignedIn ? (
+                  <>
+                    <button
+                      className={`profile-action${location.pathname === "/settings" ? " active" : ""}`}
+                      type="button"
+                      onClick={() => handleNavigate("/settings")}
+                    >
+                      Settings
+                    </button>
+                    <button className="profile-action logout-button" type="button" onClick={handleLogout}>
+                      Log out
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="profile-action"
+                    type="button"
+                    onClick={() => handleNavigate("/login")}
+                  >
+                    Sign in
+                  </button>
+                )}
+              </div>
             </section>
           )}
         </div>

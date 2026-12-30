@@ -1,7 +1,13 @@
 import mongoose from 'mongoose';
 import { generateUniqueSlug } from '../utils/slug.js';
 
-export const POST_STATUSES = ['draft', 'pending', 'approved', 'rejected'];
+export const POST_STATUSES = [
+  'draft',
+  'pending',
+  'approved',
+  'rejected',
+  'changes_requested',
+];
 
 const deduplicateObjectIds = (ids) => {
   if (!Array.isArray(ids)) return [];
@@ -71,6 +77,11 @@ const postSchema = new mongoose.Schema(
       ref: 'Media',
       default: null,
     },
+    featuredImageUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     media: {
       type: [
         {
@@ -84,9 +95,18 @@ const postSchema = new mongoose.Schema(
       type: String,
       enum: {
         values: POST_STATUSES,
-        message: 'Status must be draft, pending, approved, or rejected',
+        message: 'Status must be draft, pending, approved, rejected, or changes_requested',
       },
       default: 'draft',
+    },
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    approvedAt: {
+      type: Date,
+      default: null,
     },
     reviewedBy: {
       type: mongoose.Schema.Types.ObjectId,
@@ -157,6 +177,8 @@ postSchema.pre('validate', async function () {
 postSchema.methods.markEditedForReapproval = function () {
   this.status = 'pending';
   this.revision += 1;
+  this.approvedBy = null;
+  this.approvedAt = null;
   this.reviewedBy = null;
   this.reviewedAt = null;
   this.rejectionReason = '';
